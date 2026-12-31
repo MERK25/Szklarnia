@@ -124,6 +124,10 @@ body.modal-open{overflow:hidden;touch-action:none}
 .kalm-cell{font-size:10px;text-align:center;padding:6px 0;border-radius:6px;background:var(--nav-bg);cursor:pointer;color:var(--text-sub);transition:.15s}
 .kalm-cell.sel{background:var(--accent-green);color:#fff;font-weight:700}
 </style>
+<script>
+if('serviceWorker' in navigator && location.hostname==='localhost')
+  navigator.serviceWorker.register('./sw.js').catch(console.warn);
+</script>
 </head>
 <body>
 <div id="boot-overlay" style="position:fixed;inset:0;z-index:9999;background:#34c759;display:flex;flex-direction:column;align-items:center;justify-content:center;transition:opacity .5s ease;font-family:-apple-system,sans-serif">
@@ -448,7 +452,7 @@ body.modal-open{overflow:hidden;touch-action:none}
 </div>
 </div>
 <script>
-var IS_DEMO=location.hostname.includes('github.io')||location.hostname.includes('localhost')||location.hostname==='127.0.0.1'||location.protocol==='file:';
+var IS_DEMO=new URLSearchParams(location.search).has('demo')||location.hostname.includes('github.io')||location.hostname.includes('localhost')||location.hostname==='127.0.0.1'||location.protocol==='file:';
 var isServiceModeActive=false,lockConfig=false,zakresDni=7,lastDataCache=null,nieobsluzoneAlarmy=[];
 
 function genDemoHistory(){var arr=[],now=Math.floor(Date.now()/1000),m=70;for(var i=120;i>=0;i--){var ts=now-i*21600;m-=Math.random()*8;var a=0,p=0;if(m<45){a=1;p=180;m=75+Math.random()*10;}var hr=new Date(ts*1000).getHours();var t=18+Math.sin(hr/24*Math.PI*2)*8+Math.random()*3;arr.push({ts:ts,m:Math.round(Math.max(20,m)),t:Math.round(t*10),h:Math.round(55+Math.random()*20),v:Math.round((12.8+Math.random()*0.8)*100),a:a,p:p});}return arr;}
@@ -471,7 +475,10 @@ function espFetch(url,opts){
     else if(url.indexOf('/getAlarms')===0)res({ok:true,json:function(){return Promise.resolve(DEMO_ALARMS);}});
     else res({ok:true,text:function(){return Promise.resolve("OK");},json:function(){return Promise.resolve({});}});
   },150);});}
-  return fetch(url,opts);
+  return fetch(url,opts).then(function(response){
+    if(!response.ok)throw new Error('ESP HTTP '+response.status);
+    return response;
+  });
 }
 
 // POTWIERDZENIE - animacja zamiast alert
@@ -524,7 +531,16 @@ function ustawPolaczenie(ok,ts,heap){
 
 function formatMin(m){if(m===undefined||isNaN(m))return'--:--';return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');}
 function formatCzas(sec){if(!sec)return'--';var h=Math.floor(sec/3600),m=Math.floor((sec%3600)/60);if(h>0)return h+'h '+(m>0?m+'min':'');return m+' min';}
-function obliczWilgotnosc(d){if(d.raw_adc===undefined||d.air_val===undefined||d.water_val===undefined){if(d.logs&&d.logs.length)return d.logs[d.logs.length-1].moisture;return null;}var pct=(d.raw_adc-d.air_val)/(d.water_val-d.air_val)*100;return Math.max(0,Math.min(100,Math.round(pct)));}
+function obliczWilgotnosc(d){
+  if(d.raw_adc===undefined){
+    const last=d.logs?.[d.logs.length-1]?.moisture;
+    return Number.isFinite(last)&&last>=0&&last<=100 ? last : null;
+  }
+  const {raw_adc:r,air_val:a,water_val:w}=d;
+  if(![r,a,w].every(n=>Number.isInteger(n)&&n>=0&&n<=4095) ||
+     a===w || r<100 || r>4000) return null;
+  return Math.max(0,Math.min(100,Math.round(100*(r-a)/(w-a))));
+}
 
 var ALARM_HERO={2:{icon:'⚠️',txt:'Wystąpił pusty zbiornik',k:'var(--accent-orange)'},6:{icon:'🔥',txt:'Wystąpiła awaria pompy',k:'var(--accent-red)'},8:{icon:'🔋',txt:'Wystąpiła słaba bateria',k:'var(--accent-orange)'}};
 function aktualizujStatusHero(d){
@@ -578,7 +594,11 @@ function renderujDane(d,timestamp,demo){
     document.getElementById('moist-pct').innerText='—';
     document.getElementById('moist-fill').style.width='0%';
     document.getElementById('moist-info').innerText='Czujnik gleby niepodłączony';
-  } else if(moist!==null){
+   } else if(moist===null){
+    document.getElementById('moist-pct').innerText='—';
+    document.getElementById('moist-fill').style.width='0%';
+    document.getElementById('moist-info').innerText='Sprawdź odczyt i kalibrację gleby';
+  } else {
     document.getElementById('moist-pct').innerText=moist+'%';
     document.getElementById('moist-fill').style.width=moist+'%';
     var th=d.cfg_th||45;

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Szklarnia • Monitor</title>
+<style>
+body{background:#f1f5ee;color:#153f35;font:17px system-ui;margin:8vh auto;padding:0 6%;max-width:740px}
+button{float:right;background:#164a3e;color:white;border:0;border-radius:20px;padding:10px 18px}
+header{letter-spacing:.14em;padding:8px 0}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:15px}
+article{background:white;border-radius:22px;padding:25px}strong{font-size:2.4rem;display:block;margin-top:12px}
+article:first-child{background:#164a3e;color:#b9f4b4}footer{margin-top:24px}input{width:100%;accent-color:#164a3e}
+</style>
+<button id="lang">PL</button><header>SZKLARNIA / LAB</header><h1></h1><p role="status"></p><main></main>
+<footer hidden><label>ADC <output></output><input type="range" min="0" max="4095" value="2300"></label></footer>
+<script>
+const q=s=>document.querySelector(s);
+const demo=location.protocol==='file:'||new URLSearchParams(location.search).has('demo');
+let pl=navigator.language.startsWith('pl'), data=null, statusText='';
+const labels=[['Soil moisture','Wilgotność gleby','%'],['Temperature','Temperatura','°C'],
+ ['Air humidity','Wilgotność powietrza','%'],['Battery','Akumulator','V']];
+function draw(){
+ document.documentElement.lang=pl?'pl':'en';
+ q('#lang').textContent=pl?'EN':'PL';
+ q('h1').textContent=pl?'Odczyty szklarni':'Greenhouse readings';
+ q('p').textContent=demo?(pl?'Symulacja • przesuń suwak ADC':'Simulation • adjust the ADC slider'):
+ (data?(pl?'Odczyt • ':'Updated • ')+statusText:(pl?'Brak danych z ESP32':'No ESP32 data'));
+ const {raw_adc:r,air_val:a,water_val:w,temp,air_hum,voltage}=data||{};
+ const values=[obliczWilgotnosc({raw_adc:r,air_val:a,water_val:w}),temp,air_hum,voltage];
+ q('main').replaceChildren(...labels.map((row,i)=>{
+  const card=document.createElement('article'), v=document.createElement('strong');
+  card.textContent=row[+pl];
+  v.textContent=Number.isFinite(values[i])?values[i].toLocaleString(pl?'pl':'en',{maximumFractionDigits:2})+' '+row[2]:'—';
+  card.append(v);return card;
+ }));
+}
+q('#lang').onclick=()=>{pl=!pl;draw()};
+async function update(){
+ if(demo){
+  q('footer').hidden=false;
+  q('output').value=q('input').value;
+  data={raw_adc:+q('input').value,air_val:3200,water_val:1400,temp:23.5,air_hum:61,voltage:12.4};
+ }else{
+  try{
+   const res=await fetch('/data',{cache:'no-store',signal:AbortSignal.timeout(7000)});
+   if(!res.ok)throw Error();
+   data=await res.json();statusText=new Date().toLocaleTimeString();
+  }catch{data=null}
+  setTimeout(update,30000);
+ }
+ draw();
+}
+q('input').oninput=update;
+function obliczWilgotnosc(d){
+  if(d.raw_adc===undefined){
+    const last=d.logs?.[d.logs.length-1]?.moisture;
+    return Number.isFinite(last)&&last>=0&&last<=100 ? last : null;
+  }
+  const {raw_adc:r,air_val:a,water_val:w}=d;
+  if(![r,a,w].every(n=>Number.isInteger(n)&&n>=0&&n<=4095) ||
+     a===w || r<100 || r>4000) return null;
+  return Math.max(0,Math.min(100,Math.round(100*(r-a)/(w-a))));
+}
+draw();update();
+</script></html>

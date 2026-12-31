@@ -1,0 +1,7 @@
+.pio/
+.panel/
+secrets.h
+secrets.yaml
+__pycache__/
+*.bin
+.local-install/
