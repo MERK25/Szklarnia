@@ -1,0 +1,19 @@
+esphome:
+  name: szklarnia-probe
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+api:
+  encryption:
+    key: !secret api_key
+sensor:
+  - platform: adc
+    pin: GPIO34
+    name: Soil probe voltage
+    attenuation: auto
+    update_interval: 30s
+    accuracy_decimals: 3
